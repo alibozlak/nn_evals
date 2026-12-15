@@ -1,0 +1,775 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sentetik 3B Veri Seti - Etkileşimli Görselleştirici</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter & JetBrains Mono -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+    <!-- Three.js & OrbitControls -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            overflow: hidden;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        .mono {
+            font-family: 'JetBrains Mono', monospace;
+        }
+        #canvas-container canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            outline: none;
+        }
+        /* Özel kaydırma çubuğu (mobil/küçük ekran yan paneli için) */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(148, 163, 184, 0.4);
+            border-radius: 9999px;
+        }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-800 h-screen w-screen flex flex-col lg:flex-row">
+
+    <!-- Sol / Üst Kontrol Paneli -->
+    <aside class="w-full lg:w-80 xl:w-96 bg-white border-b lg:border-b-0 lg:border-r border-slate-200 flex flex-col justify-between z-20 shadow-sm max-h-[42vh] lg:max-h-screen overflow-y-auto">
+        <div class="p-4 sm:p-5 space-y-5">
+            <!-- Başlık -->
+            <div class="flex items-start justify-between gap-2">
+                <div>
+                    <div class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-indigo-50 text-indigo-700 border border-indigo-100 mb-1.5">
+                        <span class="w-1.5 h-1.5 rounded-full bg-indigo-600"></span>
+                        synthetic_3f_binary.csv
+                    </div>
+                    <h1 class="text-base sm:text-lg font-bold text-slate-900 tracking-tight">3B Özellik Uzayı Keşfi</h1>
+                    <p class="text-xs text-slate-500 mt-0.5">600 örnek • 3 sürekli öznitelik • İkili hedef</p>
+                </div>
+                <button id="btn-reset-view" title="Kamerayı sıfırla" class="p-2 rounded-lg border border-slate-200 text-slate-600 hover:text-indigo-600 hover:border-indigo-200 hover:bg-indigo-50/50 transition text-xs font-medium shrink-0">
+                    Sıfırla
+                </button>
+            </div>
+
+            <!-- Sınıf Filtresi (Legend) -->
+            <div class="bg-slate-50/80 rounded-xl p-3.5 border border-slate-200/80 space-y-2.5">
+                <div class="text-xs font-semibold uppercase tracking-wider text-slate-500">Sınıf Görünürlüğü</div>
+                <div class="grid grid-cols-2 lg:grid-cols-1 gap-2">
+                    <label class="flex items-center justify-between p-2.5 rounded-lg bg-white border border-slate-200 cursor-pointer hover:border-blue-300 transition">
+                        <div class="flex items-center gap-2.5">
+                            <input type="checkbox" id="toggle-c0" checked class="w-4 h-4 rounded text-blue-600 focus:ring-blue-500 cursor-pointer">
+                            <span class="w-3 h-3 rounded-full bg-blue-500 inline-block shadow-sm"></span>
+                            <span class="text-sm font-medium text-slate-700">Target = 0</span>
+                        </div>
+                        <span class="mono text-xs font-semibold px-2 py-0.5 rounded-md bg-blue-50 text-blue-700">315</span>
+                    </label>
+
+                    <label class="flex items-center justify-between p-2.5 rounded-lg bg-white border border-slate-200 cursor-pointer hover:border-rose-300 transition">
+                        <div class="flex items-center gap-2.5">
+                            <input type="checkbox" id="toggle-c1" checked class="w-4 h-4 rounded text-rose-600 focus:ring-rose-500 cursor-pointer">
+                            <span class="w-0 h-0 border-l-[6px] border-l-transparent border-r-[6px] border-r-transparent border-b-[11px] border-b-rose-500 inline-block"></span>
+                            <span class="text-sm font-medium text-slate-700">Target = 1</span>
+                        </div>
+                        <span class="mono text-xs font-semibold px-2 py-0.5 rounded-md bg-rose-50 text-rose-700">285</span>
+                    </label>
+                </div>
+            </div>
+
+            <!-- Ölçekleme Modu (Ham vs Z-Skoru) -->
+            <div class="space-y-2">
+                <div class="flex items-center justify-between">
+                    <span class="text-xs font-semibold uppercase tracking-wider text-slate-500">Koordinat Ölçeği</span>
+                    <span id="scale-badge" class="text-[11px] font-medium text-slate-500">Küp normalize</span>
+                </div>
+                <div class="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 rounded-xl border border-slate-200/70">
+                    <button id="btn-scale-raw" class="py-2 px-3 rounded-lg text-xs font-semibold bg-white text-slate-900 shadow-sm transition">
+                        Ham Değerler
+                    </button>
+                    <button id="btn-scale-z" class="py-2 px-3 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 transition">
+                        Z-Skoru (μ=0, σ=1)
+                    </button>
+                </div>
+            </div>
+
+            <!-- Kamera Açıları (Matplotlib Projeksiyonları) -->
+            <div class="space-y-2">
+                <div class="text-xs font-semibold uppercase tracking-wider text-slate-500">Kamera Projeksiyonları</div>
+                <div class="grid grid-cols-4 lg:grid-cols-2 gap-2">
+                    <button data-preset="iso" class="preset-btn py-2 px-2.5 rounded-lg text-xs font-medium border border-indigo-200 bg-indigo-50 text-indigo-700 transition">
+                        İzometrik (3B)
+                    </button>
+                    <button data-preset="xy" class="preset-btn py-2 px-2.5 rounded-lg text-xs font-medium border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 transition">
+                        XY (f1 – f2)
+                    </button>
+                    <button data-preset="xz" class="preset-btn py-2 px-2.5 rounded-lg text-xs font-medium border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 transition">
+                        XZ (f1 – f3)
+                    </button>
+                    <button data-preset="yz" class="preset-btn py-2 px-2.5 rounded-lg text-xs font-medium border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 transition">
+                        YZ (f2 – f3)
+                    </button>
+                </div>
+            </div>
+
+            <!-- Nokta Boyutu ve Otomatik Döndürme -->
+            <div class="pt-1 border-t border-slate-100 space-y-3">
+                <div>
+                    <div class="flex justify-between text-xs mb-1">
+                        <span class="font-medium text-slate-600">Nokta Boyutu</span>
+                        <span id="point-size-val" class="mono text-slate-500">1.0x</span>
+                    </div>
+                    <input type="range" id="slider-point-size" min="0.5" max="2.0" step="0.1" value="1.0" class="w-full accent-indigo-600 cursor-pointer">
+                </div>
+
+                <label class="flex items-center justify-between cursor-pointer pt-1">
+                    <span class="text-xs font-medium text-slate-600">Yavaş Otomatik Döndür</span>
+                    <input type="checkbox" id="toggle-autorotate" class="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500 cursor-pointer">
+                </label>
+            </div>
+        </div>
+
+        <!-- Alt Bilgi / Kontroller Rehberi -->
+        <div class="hidden lg:block p-4 bg-slate-50 border-t border-slate-200 text-[11px] text-slate-500 space-y-1">
+            <div class="font-semibold text-slate-700">Fare & Dokunmatik Kontroller</div>
+            <div>• <span class="font-medium text-slate-700">Sol Tık + Sürükle:</span> 3B Döndür</div>
+            <div>• <span class="font-medium text-slate-700">Tekerlek / İki Parmak:</span> Yakınlaştır</div>
+            <div>• <span class="font-medium text-slate-700">Sağ Tık + Sürükle:</span> Kaydır (Pan)</div>
+            <div>• <span class="font-medium text-slate-700">Nokta Üzerine Gel:</span> Koordinatları Gör</div>
+        </div>
+    </aside>
+
+    <!-- Sağ / Ana 3B Sahne Alanı -->
+    <main class="relative flex-1 h-full w-full bg-[#f8fafc]" id="canvas-container">
+        <!-- Üst Sağ Özet İstatistik Kartı -->
+        <div class="absolute top-3 right-3 sm:top-4 sm:right-4 z-10 bg-white/90 backdrop-blur-md border border-slate-200/90 rounded-xl px-3.5 py-2.5 shadow-sm pointer-events-none hidden sm:block">
+            <div class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-1">Eksen Aralıkları</div>
+            <div id="axis-summary" class="mono text-[11px] text-slate-700 space-y-0.5">
+                <div>X (feature_1): [5.53, 93.71]</div>
+                <div>Y (feature_2): [0.01, 9.99]</div>
+                <div>Z (feature_3): [-2.96, 2.91]</div>
+            </div>
+        </div>
+
+        <!-- Hover Tooltip (Nokta Bilgisi) -->
+        <div id="hover-tooltip" class="hidden fixed z-30 pointer-events-none bg-slate-900/95 text-white rounded-xl px-3.5 py-2.5 shadow-xl border border-slate-700/80 text-xs backdrop-blur-sm">
+            <div class="flex items-center justify-between gap-4 border-b border-slate-700 pb-1.5 mb-1.5">
+                <span id="tt-class" class="font-semibold flex items-center gap-1.5">Target = 0</span>
+                <span id="tt-index" class="mono text-[11px] text-slate-400">#0</span>
+            </div>
+            <div class="mono text-[11px] space-y-1">
+                <div class="flex justify-between gap-4">
+                    <span class="text-slate-400">feature_1 (X):</span>
+                    <span id="tt-f1" class="font-semibold text-white">0.0000</span>
+                </div>
+                <div class="flex justify-between gap-4">
+                    <span class="text-slate-400">feature_2 (Y):</span>
+                    <span id="tt-f2" class="font-semibold text-white">0.0000</span>
+                </div>
+                <div class="flex justify-between gap-4">
+                    <span class="text-slate-400">feature_3 (Z):</span>
+                    <span id="tt-f3" class="font-semibold text-white">0.0000</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Alt Sol Sabit Seçili Nokta Bilgisi (Mobil dokunma desteği için) -->
+        <div id="pinned-info" class="hidden absolute bottom-3 left-3 right-3 sm:right-auto z-10 bg-white/95 backdrop-blur-md border border-slate-200 rounded-xl px-3.5 py-2.5 shadow-md text-xs">
+            <div class="flex items-center justify-between gap-3">
+                <span id="pin-title" class="font-semibold text-slate-800">Seçili Nokta</span>
+                <button id="btn-close-pin" class="text-slate-400 hover:text-slate-700 font-bold px-1">✕</button>
+            </div>
+            <div id="pin-coords" class="mono text-[11px] text-slate-600 mt-1"></div>
+        </div>
+    </main>
+
+    <script>
+        // =========================================================================
+        // 1. VERİ SETİ (synthetic_3f_binary.csv - 600 Nokta: 315 Sınıf 0, 285 Sınıf 1)
+        // =========================================================================
+        const c0_f1 = [34.4002, 20.7345, 30.4673, 49.748, 61.6669, 50.9905, 57.0126, 37.1106, 55.5313, 47.2271, 68.3381, 47.6821, 44.718, 57.9846, 55.4817, 56.4623, 43.9038, 37.7934, 48.2908, 58.1473, 40.0174, 53.4824, 63.0714, 53.3539, 28.1427, 42.9444, 45.8729, 37.0125, 64.5242, 24.757, 58.7933, 44.7691, 30.8647, 33.0007, 36.2082, 43.5912, 59.3839, 44.2739, 32.0624, 57.3046, 42.959, 50.1874, 56.698, 48.8042, 24.69, 28.2933, 30.1595, 35.0413, 55.9966, 61.0627, 35.9957, 44.9145, 24.0902, 56.5164, 41.0878, 28.3091, 50.3278, 46.4097, 34.6475, 52.6891, 70.3878, 62.5267, 32.1686, 40.4037, 36.1014, 29.3497, 59.5273, 27.9379, 34.7663, 35.1569, 18.0193, 37.8059, 47.8881, 65.9897, 47.6205, 34.4652, 24.8798, 42.7054, 49.1933, 42.5106, 32.2258, 35.5232, 39.1216, 37.6792, 40.1782, 31.6159, 30.8309, 52.5888, 52.3999, 53.2907, 56.4313, 31.633, 29.4776, 47.3072, 44.2522, 33.3943, 36.5791, 59.6499, 49.9232, 47.5484, 59.6591, 19.2474, 49.2692, 31.7178, 36.8277, 44.9881, 30.1041, 50.4595, 42.7375, 45.0849, 46.6421, 53.6375, 33.7342, 51.3573, 37.2013, 28.0484, 41.1394, 54.7341, 40.1878, 17.7907, 47.56, 34.0638, 36.8471, 48.5861, 23.6341, 27.9943, 30.6887, 77.5537, 32.4265, 44.4763, 35.1971, 56.5215, 29.3766, 46.4274, 46.0042, 52.3314, 39.1766, 38.5541, 33.3138, 53.9412, 57.2022, 23.8312, 33.3435, 42.9271, 53.9558, 45.6174, 48.4477, 46.2203, 11.5001, 46.4472, 54.4399, 44.4213, 23.6492, 26.9921, 62.9574, 45.0721, 49.0801, 34.2065, 44.9832, 58.7398, 56.5863, 50.9982, 47.1402, 60.9616, 26.4194, 42.2258, 72.6684, 59.563, 39.516, 34.7942, 50.4917, 31.7516, 59.1314, 15.6307, 54.5655, 26.2761, 53.4932, 53.516, 54.0551, 37.0498, 47.7122, 55.7509, 34.122, 48.1249, 38.8462, 37.6662, 50.1714, 62.6273, 46.9226, 19.9472, 43.1345, 51.6182, 69.6433, 25.9661, 31.2253, 25.9808, 38.088, 56.5945, 54.1441, 28.8085, 15.3484, 42.9234, 60.5293, 52.0736, 61.402, 53.4382, 39.4299, 52.9516, 44.0939, 46.0124, 48.2369, 20.1041, 27.7672, 14.9958, 48.9629, 51.3819, 41.084, 27.792, 44.6297, 29.2673, 34.3918, 57.1205, 22.5364, 40.925, 33.9537, 47.1613, 54.9299, 55.4288, 27.8471, 45.0277, 55.7507, 48.0329, 55.2316, 66.1436, 37.3151, 54.9961, 49.6121, 54.7086, 37.4995, 26.1565, 18.9052, 33.2392, 45.6021, 35.5686, 45.7345, 52.7799, 32.8709, 50.0951, 53.3462, 51.3728, 58.7117, 38.3078, 37.2269, 59.9838, 45.7063, 45.3699, 64.0332, 44.9659, 20.1378, 27.5741, 39.2078, 27.4624, 5.5321, 41.8476, 56.9762, 26.5856, 45.5401, 51.4922, 61.8621, 39.6744, 63.4672, 35.4478, 36.6846, 70.0368, 71.0573, 71.8257, 26.5136, 41.9184, 67.2172, 14.0861, 24.703, 37.6066, 53.715, 47.3116, 47.6122, 34.872, 60.6027, 55.7756, 48.6936, 45.3938, 38.6971, 34.5161, 31.3329, 48.9398, 50.7671, 38.517, 63.5028, 47.6053, 52.8196, 53.9305, 36.5046, 52.8477, 28.1777, 68.7192, 46.2122, 32.6548, 45.5933, 33.918, 32.3508, 37.438, 25.2236, 30.784, 62.189, 53.6249, 23.3756];
+        const c0_f2 = [7.9368, 8.0206, 9.247, 3.727, 6.7531, 7.1326, 8.6546, 7.3943, 8.0087, 8.5813, 5.1463, 6.7729, 4.0136, 8.9563, 6.7161, 8.5278, 8.5334, 5.9032, 8.8656, 8.0743, 9.9874, 2.9636, 5.7487, 9.9758, 4.9692, 3.6538, 2.0198, 4.5328, 6.3454, 3.4329, 7.5196, 8.97, 5.2954, 7.4232, 5.9074, 3.2249, 8.7431, 4.3839, 4.7626, 9.947, 6.746, 8.1464, 7.8759, 6.5292, 9.5535, 5.1273, 4.3297, 0.3584, 9.5977, 4.5512, 5.1609, 1.116, 0.6053, 6.9819, 3.0207, 3.9413, 8.6276, 5.0817, 4.895, 3.3309, 7.8058, 8.412, 2.4248, 4.7986, 6.8326, 3.3074, 9.3038, 4.6077, 7.1156, 1.8832, 0.3128, 6.2015, 5.902, 8.4944, 8.5337, 6.1912, 1.6274, 7.7294, 8.5549, 6.0342, 9.8465, 3.6154, 8.1316, 7.9921, 3.4648, 7.2518, 7.0809, 7.3858, 8.9002, 6.931, 9.9177, 9.9308, 5.8464, 8.8038, 5.362, 2.7319, 0.5052, 5.9457, 6.6362, 8.3625, 8.7389, 2.5366, 6.1077, 3.9617, 6.7762, 7.2577, 7.5842, 9.8342, 4.1927, 5.1458, 8.8966, 3.9501, 1.4937, 9.6155, 9.1258, 4.698, 7.3349, 8.7837, 7.4172, 7.3114, 7.8296, 5.6993, 9.0397, 8.6557, 7.981, 0.9986, 7.436, 9.7922, 7.1931, 8.8757, 6.0874, 6.0177, 1.9674, 3.7721, 3.9411, 9.549, 8.8104, 2.5944, 0.4517, 9.5933, 6.5252, 4.9551, 2.9477, 7.648, 8.7671, 9.8457, 9.8237, 9.53, 3.0447, 5.529, 8.458, 6.1676, 5.4236, 1.6031, 8.5193, 5.8423, 7.3513, 2.9603, 3.7125, 7.6001, 9.4154, 8.4648, 7.1025, 5.3085, 2.4841, 9.4002, 8.8799, 7.7736, 5.1766, 4.9061, 5.2975, 5.3657, 9.5225, 4.8203, 9.5321, 9.1685, 9.886, 8.1831, 7.4161, 4.6876, 9.2067, 3.4139, 3.424, 7.9446, 7.5084, 7.9364, 4.3799, 9.9337, 4.5826, 1.2903, 6.3228, 3.9293, 9.2185, 3.1916, 7.2618, 4.611, 6.5995, 5.997, 9.5006, 3.4271, 1.7724, 8.4601, 4.4963, 8.9249, 7.4962, 9.9181, 6.6, 9.4754, 7.3851, 5.6182, 7.1978, 9.0709, 6.4707, 3.4236, 6.6291, 3.2655, 7.7815, 8.6063, 6.6785, 1.3865, 6.7474, 9.1033, 5.4208, 9.5292, 2.5511, 9.7613, 3.9968, 6.8543, 8.7511, 4.4394, 8.5398, 3.2222, 5.4455, 9.1267, 9.2387, 8.4332, 9.782, 7.4499, 7.6467, 7.6259, 4.8061, 4.5645, 6.4482, 5.8596, 8.1606, 8.6057, 7.9751, 8.3917, 7.7434, 3.9006, 9.9861, 4.228, 9.329, 9.8082, 7.9074, 8.8485, 6.6345, 8.3253, 1.7636, 4.235, 6.8616, 6.5269, 9.9204, 9.9942, 9.7666, 3.1833, 4.6121, 4.2478, 6.7226, 8.3212, 8.2123, 3.2155, 7.4882, 8.0139, 8.9303, 8.7907, 7.7462, 6.5226, 8.2313, 1.68, 8.608, 8.2312, 5.3894, 8.192, 3.9448, 2.5745, 7.5233, 7.5027, 2.0838, 7.5149, 1.1891, 0.8598, 1.7629, 8.2311, 9.9039, 1.3721, 6.5354, 3.9292, 8.7286, 6.5607, 2.8908, 7.3473, 5.6642, 8.2855, 7.1053, 6.0156, 4.8619, 2.6018, 8.2661, 5.6122, 6.7665, 0.6608, 8.9451, 6.4629, 1.7196];
+        const c0_f3 = [1.5318, 0.7501, 1.9338, -0.9265, -1.3225, -0.4862, -0.1024, -0.6506, -0.6742, 0.2975, -0.4891, -0.186, -2.6517, -1.378, -1.8106, -1.1954, -0.0444, 0.411, 0.524, -0.5496, -1.1228, -1.1841, -0.7925, 0.0266, -1.0013, -0.531, 0.068, -1.8077, -0.1716, -1.5594, -0.7969, -0.6285, -0.4822, 0.9993, 0.0974, -0.1155, 0.6621, -0.3749, 0.3731, -0.6236, 0.0234, -0.5997, 0.3637, -2.0141, 0.7958, 0.0605, 0.2504, -1.3264, -0.0232, -0.3946, -2.1292, -1.5756, -1.1575, -0.9654, -2.0844, 0.6143, -0.9964, -2.778, -0.3475, -1.18, -0.6751, 0.404, -0.2029, 0.376, -1.4851, -0.7605, -0.5608, -1.5629, 0.2288, -1.878, -1.0748, 0.2701, 0.4686, 0.6579, -0.2138, -0.7979, 0.4278, 0.439, -0.5267, -0.7323, 0.9159, -0.1091, -0.2529, -1.2919, -0.254, -1.7332, 0.862, -0.3797, -1.127, -1.5148, -1.6053, 0.5561, 0.1773, 1.226, -2.8671, -0.1647, -1.7521, 0.0942, -1.0866, 0.3364, -0.5426, 0.4622, -1.8712, 0.6027, -0.1825, 0.5755, 1.1825, -0.324, -0.2041, -0.4917, 0.5132, -0.4188, -1.5679, 1.2609, 0.9955, 0.028, -0.2172, -0.2094, 0.1813, -0.9114, 0.8244, 0.9212, 0.7455, -0.2709, -0.929, -0.8682, 0.2369, -0.44, -1.2473, 1.1208, -1.3907, 0.29, -0.3066, -0.5932, -0.3255, -0.1142, 0.3573, 0.0403, -1.2864, -1.4271, -1.7676, 0.1095, -2.2604, -0.1908, -0.1628, -1.4571, -0.3907, 1.7059, 0.1146, 0.3299, -0.8095, 0.8781, -1.373, -0.6163, -0.0227, -0.6225, -1.0717, -0.3536, -1.104, -1.1501, -0.5663, 0.4987, 0.0679, -1.6823, 0.2103, -0.3152, -1.9345, -1.268, -2.7497, -0.2341, -0.1884, -0.4245, -2.1347, 0.6173, 0.5554, -1.6873, 1.3639, -0.2367, -1.7807, -0.8032, 0.3955, -1.5671, -0.5817, -0.3655, -0.6284, -0.7286, -0.1458, -0.8166, -0.6348, -1.1635, 0.7297, -1.5871, 0.0251, -0.2199, 0.3415, -0.0129, -1.4536, -1.2624, 1.0288, -2.2142, 0.3457, -0.153, -0.7031, -0.1194, -1.6209, -2.3443, -0.985, -1.3864, -0.1738, 0.378, 0.4525, 0.2386, -1.0676, -0.0549, 0.1953, -0.3838, -0.2524, -0.0426, -0.6781, -1.777, -0.7602, 0.5774, 0.7619, 0.1924, -2.3443, 1.0778, -1.2199, -0.8308, 0.2831, -1.7652, 0.0083, -0.2038, -1.4711, 0.0535, -0.1192, 1.1695, -0.1787, -0.6941, -0.5066, 1.2729, 0.5363, -0.3856, -1.5672, 0.7518, -1.1001, -0.1027, 0.224, 0.002, -0.6987, -1.5981, 0.1351, -1.6151, 0.3645, -0.726, -1.0254, 1.2284, -0.6395, -0.5383, 0.2479, -0.1414, -1.5725, -1.3819, -0.5319, -1.2491, -1.7377, 0.2036, -1.128, -0.4934, -2.3254, -0.4534, 0.2598, -0.164, -0.581, -2.2757, -0.1132, 0.1266, 1.9229, 0.0976, -0.9405, -0.5293, 0.0375, -0.0909, -0.0308, -0.2144, -0.5165, -1.3683, -0.1896, 0.1114, -1.3118, 0.6712, -0.7747, -0.577, 0.3138, 0.8929, -0.6189, -0.6564, -0.5656, 0.6288, -1.0307, -0.7776, -0.6301, -1.0572, -1.0519, -1.2167, 0.8421, -0.4514, 0.072, -1.2953, 0.2969, -1.3468, -2.4364, -0.9834, 1.1092, -1.592, 0.3016];
+
+        const c1_f1 = [54.5708, 61.2568, 64.1085, 51.9176, 45.2564, 37.2043, 63.191, 66.9086, 35.6168, 63.1768, 49.2511, 39.7861, 43.5751, 56.191, 82.1247, 42.3164, 59.2397, 66.9346, 37.3977, 37.6328, 59.7589, 61.1488, 51.7503, 53.2803, 60.1837, 51.0137, 54.3368, 59.4693, 45.2049, 40.4168, 72.4241, 44.9767, 52.4413, 60.6684, 61.9002, 43.0647, 62.8696, 47.1304, 57.4574, 52.1364, 60.3573, 52.3781, 45.3598, 56.8516, 40.0711, 44.5542, 57.2112, 59.9808, 48.5227, 43.6505, 36.4178, 44.3276, 69.4884, 44.656, 46.9184, 35.7497, 62.6046, 53.566, 51.0819, 42.0576, 53.4901, 74.0267, 53.3, 55.3531, 71.9495, 44.1529, 46.6667, 54.7027, 62.5719, 79.951, 93.7079, 56.2161, 54.0157, 43.7696, 40.8185, 52.3557, 76.5189, 51.9541, 64.7411, 81.927, 62.5773, 36.4561, 63.9736, 55.7743, 47.6504, 49.3886, 56.6911, 43.1752, 73.6864, 48.2204, 54.2874, 69.59, 43.8361, 66.5943, 73.0363, 52.7485, 74.7639, 75.855, 71.9217, 44.0809, 55.0636, 71.1122, 51.3588, 37.3515, 63.7385, 65.0414, 58.0717, 70.061, 47.6824, 39.5609, 52.6486, 53.4234, 87.7621, 78.1527, 45.6892, 68.0878, 39.0637, 42.0584, 81.9387, 33.5482, 93.576, 55.1233, 75.9305, 46.3208, 61.6601, 44.3577, 47.9927, 53.4825, 41.6701, 57.0731, 65.1907, 55.2763, 50.7973, 50.0013, 54.7474, 48.5407, 81.3975, 73.6003, 55.7877, 67.8671, 63.9116, 56.8163, 50.787, 52.2884, 72.0724, 52.6477, 54.9199, 75.9103, 69.5007, 75.9847, 67.6612, 76.159, 56.5849, 62.4198, 45.5514, 39.5386, 64.8438, 32.3254, 61.7353, 67.5687, 61.263, 77.3097, 48.9957, 32.4199, 39.9329, 54.6801, 67.3297, 51.0805, 56.2084, 74.2431, 19.0514, 41.1334, 58.8636, 72.1392, 55.5253, 62.6988, 41.4358, 62.2065, 66.0271, 47.7871, 64.9974, 72.2218, 53.0346, 62.6658, 69.9344, 62.8519, 58.3117, 84.9148, 74.0638, 57.8628, 50.8153, 56.8908, 57.951, 47.3058, 62.3079, 57.8175, 62.4428, 30.5529, 39.826, 61.2415, 45.7267, 52.9669, 66.3383, 69.9153, 70.3038, 37.439, 36.678, 62.0538, 75.8115, 55.8924, 48.0337, 63.9245, 41.9915, 40.1858, 56.4184, 69.8099, 44.8582, 66.0083, 66.7189, 79.2652, 81.1547, 51.0407, 52.4029, 43.1199, 79.0585, 66.5899, 55.2156, 43.8938, 59.2876, 44.9111, 65.9578, 88.9651, 71.4982, 49.1483, 47.4439, 56.4545, 66.2793, 55.498, 56.8095, 22.5289, 70.4579, 63.4278, 86.3062, 56.5233, 41.6064, 48.7085, 55.1697, 60.0249, 74.4341, 47.1298, 43.362, 51.9723, 53.8734, 73.4708, 44.5734, 35.8832, 43.2715, 56.785, 59.5621, 38.2015, 46.1993, 53.0508, 59.94, 58.348, 54.4463, 80.5261, 36.668, 55.0144, 61.0912, 40.2063, 58.2264, 28.2781, 48.9803, 70.0428, 55.4518, 13.8512, 60.7159, 79.9594, 53.5317, 74.1667, 31.6644, 53.7355, 77.3195, 43.6459, 42.1912];
+        const c1_f2 = [4.1158, 0.8482, 5.5546, 8.2258, 0.3697, 0.487, 1.0928, 7.7372, 0.4896, 2.3454, 6.219, 0.045, 0.2961, 2.3766, 3.4803, 2.9894, 3.9694, 2.7483, 1.8759, 0.8481, 3.4193, 7.1764, 4.0794, 1.3682, 7.0088, 5.9521, 3.9237, 9.153, 1.3437, 0.6717, 0.1767, 4.2038, 9.5921, 5.4086, 2.8454, 2.351, 3.2534, 9.0906, 6.5344, 2.9938, 2.4137, 1.5544, 2.8325, 5.6149, 7.9197, 7.8382, 9.0255, 1.8518, 5.6217, 1.0189, 1.03, 0.4108, 2.4607, 0.6553, 3.1257, 0.5096, 3.845, 2.0702, 4.1661, 0.0166, 1.1207, 0.0123, 4.3133, 2.6035, 3.2249, 2.2825, 0.4857, 1.5045, 0.4737, 1.3821, 9.1882, 0.0926, 1.1063, 2.4164, 5.6921, 0.0474, 2.5426, 9.1879, 4.5446, 3.184, 6.0073, 2.1636, 4.1403, 3.1764, 0.7811, 0.2983, 0.1903, 1.6549, 3.1715, 5.9383, 1.2603, 1.4372, 1.7294, 5.0729, 0.0401, 0.1658, 1.2691, 8.973, 6.2179, 2.9476, 0.1816, 5.9571, 2.3128, 5.5354, 5.6694, 0.1247, 7.9603, 5.2023, 4.0796, 0.9407, 6.8258, 1.7844, 1.9954, 8.5898, 2.1215, 3.7905, 5.1702, 1.0462, 2.044, 0.2314, 3.7714, 3.9463, 3.1913, 5.8099, 4.0914, 9.3538, 4.6764, 1.3111, 1.6287, 6.8456, 3.3948, 2.436, 0.9892, 7.535, 2.7811, 2.0209, 1.8577, 5.2201, 4.6842, 4.8149, 1.1069, 2.5244, 9.0164, 0.7182, 1.3779, 0.9698, 1.6531, 2.5326, 4.0485, 7.7235, 2.0681, 1.2066, 8.9612, 1.004, 2.6454, 1.7949, 4.1357, 4.4986, 2.4526, 8.5133, 8.7458, 3.3932, 2.448, 1.6125, 4.3456, 1.3175, 1.2566, 1.6358, 5.5442, 2.0772, 2.5318, 0.3005, 1.1895, 3.2153, 6.0813, 4.6501, 4.0045, 5.3189, 1.8724, 1.5288, 0.5011, 6.2271, 2.1195, 9.2378, 6.3901, 0.0231, 2.809, 0.6206, 1.5233, 4.7278, 6.7809, 0.4025, 5.3141, 3.0248, 3.6634, 4.0314, 5.0893, 4.193, 4.0816, 4.4005, 1.2581, 0.9172, 6.6749, 6.5552, 0.1977, 1.9781, 2.4668, 1.2936, 2.7515, 2.8352, 2.0252, 7.0139, 6.1006, 6.2548, 3.2049, 0.2323, 4.0006, 6.1023, 9.3594, 4.8982, 6.322, 3.3411, 2.4421, 2.4023, 2.8932, 2.5781, 4.0998, 2.1886, 1.677, 0.0751, 3.3613, 1.3833, 1.157, 1.9259, 1.5396, 6.1967, 0.6964, 1.38, 2.7063, 1.1184, 5.5218, 5.0077, 5.1646, 0.952, 7.2784, 0.5142, 3.5334, 7.8746, 4.1667, 4.9126, 1.4391, 0.961, 1.5353, 5.3384, 0.6752, 0.5281, 0.0052, 4.3632, 0.3484, 1.4686, 0.9276, 7.378, 5.0418, 4.6468, 3.679, 2.1919, 1.7535, 3.9851, 4.4873, 8.7508, 9.756, 1.923, 2.208, 5.5091, 0.2658, 0.4946, 4.1866, 7.5791, 3.8537, 2.707, 5.2192, 3.1475, 5.641, 0.0107, 2.1228];
+        const c1_f3 = [-0.141, 1.0075, -0.2567, 1.9605, -1.228, 1.4849, -1.0583, 0.4202, -0.7123, -0.8795, 2.2816, 0.8868, -0.7136, -2.2498, 1.325, 1.2906, 0.7826, -0.9009, 0.7287, -0.5766, 0.5595, 0.5662, 0.0865, 0.327, 0.5705, 0.6182, 1.5519, 1.277, 1.6836, 1.0449, -0.4121, 0.9673, 1.5168, 0.302, -0.7254, 0.7745, -0.0385, 1.7396, 0.7958, -0.4472, -0.0496, -0.8361, 0.6502, 0.5936, 1.537, 1.4493, 1.6201, -0.218, 1.1936, -2.1706, 2.0035, 0.8242, 0.1697, -0.4391, 0.2576, 0.8455, -0.6614, 0.0535, 0.7539, -0.2511, -2.4807, 1.2329, 0.8046, 0.5655, 1.8362, 1.1904, -0.0222, 0.9675, 0.2929, -1.5889, -0.1238, 0.742, 0.8765, 0.412, 1.8595, 2.7107, -1.0324, 2.3098, 0.3268, 0.5623, 0.3526, 1.913, 0.4662, -0.3762, -0.5071, -0.4103, -0.3778, 0.9163, 0.3769, 1.3286, 1.2456, 0.9596, 0.8291, 0.4049, -0.0243, 0.3645, 0.2912, 1.4736, -0.3174, 1.2488, -0.9158, -0.6719, 1.4774, 1.8623, -1.4098, -0.5807, 0.6947, 0.2559, 0.6517, -0.0088, 2.2297, 1.3679, -0.8522, 2.2293, 0.9711, 0.3905, 1.4012, 0.6547, -1.6355, -0.0834, -2.9556, -0.6646, 0.3606, 1.4387, -0.144, 2.3258, 1.5164, 0.5099, -0.1052, -0.3952, 1.4672, 2.2996, 0.0907, 1.7853, 0.963, -0.7246, -0.8538, 0.4597, 0.9886, -1.3603, 1.125, -0.0134, 2.096, 0.45, 0.5633, 0.7776, 0.3284, 0.1787, 0.3228, 0.712, -1.1815, -0.6246, 1.3251, 0.3303, -0.2117, -2.1072, -0.0431, 1.9975, 0.1323, 0.5481, 0.8956, -1.9975, -0.7149, 1.312, 1.0789, 1.1985, -0.1704, 0.3094, 0.9815, -1.1648, 2.0088, -0.9594, 0.7492, -0.9303, 1.5164, -0.2609, 0.8399, 0.237, -0.105, 0.5512, -0.7243, -1.3759, 0.7715, 0.8091, -0.392, 0.1399, -1.1468, -0.9402, 0.1621, 0.0294, 1.1896, 0.5502, 0.9428, -0.4555, -1.41, -0.7296, 0.3208, 1.5778, 1.1327, 1.2645, -1.4218, -0.3124, 1.3581, 0.5081, -0.2177, 0.2882, 0.0786, 0.5321, 2.9142, 0.324, 0.0466, 1.1755, 1.1321, 1.5905, 0.3751, 0.1459, -0.017, 1.0845, 0.9738, 0.503, -2.4141, 0.6484, -1.4921, -0.2364, 0.3885, -1.7598, 0.1286, 2.387, 1.7983, 1.1914, -0.6962, 0.282, -0.0893, 0.45, -0.2274, 0.9885, -0.2806, -1.5007, -0.5378, 0.6402, 0.8731, -0.5348, 0.4102, -0.4658, 2.3746, 0.1414, 0.2368, 1.9029, 1.0249, 0.641, -1.0127, -0.5837, -0.5284, 0.6063, -1.3384, 1.0473, -1.3977, -0.6627, 1.1274, 0.0733, -1.442, 0.9146, -0.8198, -0.3886, 1.4774, 0.5066, -0.4917, -0.7745, 1.0992, 1.7099, 2.2676, 0.0704, -1.1762, -0.1443, -0.9178, 2.8096, 1.7061, 1.1195, 0.2107, -1.1214, 1.4624, 0.8092, 0.0954, 0.6878, 1.2129];
+
+        // Tüm 600 noktayı tek bir dizi ve istatistiklerle hazırla
+        const allF1 = [...c0_f1, ...c1_f1];
+        const allF2 = [...c0_f2, ...c1_f2];
+        const allF3 = [...c0_f3, ...c1_f3];
+
+        function calcStats(arr) {
+            const n = arr.length;
+            const min = Math.min(...arr);
+            const max = Math.max(...arr);
+            const mean = arr.reduce((a, b) => a + b, 0) / n;
+            const std = Math.sqrt(arr.reduce((a, b) => a + Math.pow(b - mean, 2), 0) / n);
+            return { min, max, mean, std };
+        }
+
+        const statsF1 = calcStats(allF1);
+        const statsF2 = calcStats(allF2);
+        const statsF3 = calcStats(allF3);
+
+        // Z-skor dizileri
+        const z_allF1 = allF1.map(v => (v - statsF1.mean) / statsF1.std);
+        const z_allF2 = allF2.map(v => (v - statsF2.mean) / statsF2.std);
+        const z_allF3 = allF3.map(v => (v - statsF3.mean) / statsF3.std);
+
+        const zStatsF1 = calcStats(z_allF1);
+        const zStatsF2 = calcStats(z_allF2);
+        const zStatsF3 = calcStats(z_allF3);
+
+        // =========================================================================
+        // 2. THREE.JS SAHNE KURULUMU (Matplotlib Benzeri 3B Kutu & Izgara)
+        // =========================================================================
+        const container = document.getElementById('canvas-container');
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0xf8fafc);
+
+        const camera = new THREE.PerspectiveCamera(42, container.clientWidth / container.clientHeight, 0.1, 100);
+        const defaultCamPos = new THREE.Vector3(14.5, 11.5, 15.5);
+        camera.position.copy(defaultCamPos);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+        renderer.setSize(container.clientWidth, container.clientHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        container.appendChild(renderer.domElement);
+
+        const controls = new THREE.OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        controls.dampingFactor = 0.07;
+        controls.minDistance = 5;
+        controls.maxDistance = 45;
+        controls.target.set(0, 0, 0);
+
+        // Işıklandırma (3B derinlik ve gölgelendirme için)
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.78);
+        scene.add(ambientLight);
+
+        const dirLight1 = new THREE.DirectionalLight(0xffffff, 0.55);
+        dirLight1.position.set(12, 20, 15);
+        scene.add(dirLight1);
+
+        const dirLight2 = new THREE.DirectionalLight(0xe2e8f0, 0.3);
+        dirLight2.position.set(-15, -10, -12);
+        scene.add(dirLight2);
+
+        // Sahne boyutları: [-BOX_HALF, +BOX_HALF] aralığında 10x10x10 birimlik bilimsel kutu
+        // Not: Three.js'te Y yukarı eksendir. Bilimsel Matplotlib hissiyatı için:
+        // Three.js X = feature_1
+        // Three.js Y = feature_3 (Dikey eksen - yükseklik)
+        // Three.js Z = feature_2 (Derinlik ekseni)
+        const BOX_SIZE = 10;
+        const BOX_HALF = BOX_SIZE / 2;
+
+        // =========================================================================
+        // 3. KUTU ÇERÇEVESİ, IZGARA ÇİZGİLERİ VE SPRITE ETİKETLER
+        // =========================================================================
+        const gridGroup = new THREE.Group();
+        scene.add(gridGroup);
+
+        function buildBoundingBoxAndGrids() {
+            const boxGeo = new THREE.BoxGeometry(BOX_SIZE, BOX_SIZE, BOX_SIZE);
+            const edgesGeo = new THREE.EdgesGeometry(boxGeo);
+            const edgesMat = new THREE.LineBasicMaterial({ color: 0x94a3b8, transparent: true, opacity: 0.7 });
+            const wireBox = new THREE.LineSegments(edgesGeo, edgesMat);
+            gridGroup.add(wireBox);
+
+            // Alt taban (XZ düzlemi, Y = -BOX_HALF) ve arka duvarlar için ince ızgaralar
+            const divisions = 5;
+            const step = BOX_SIZE / divisions;
+            const gridMat = new THREE.LineBasicMaterial({ color: 0xcbd5e1, transparent: true, opacity: 0.55 });
+            const linePoints = [];
+
+            for (let i = 1; i < divisions; i++) {
+                const pos = -BOX_HALF + i * step;
+                // Taban düzlemi (Y = -BOX_HALF)
+                linePoints.push(new THREE.Vector3(pos, -BOX_HALF, -BOX_HALF), new THREE.Vector3(pos, -BOX_HALF, BOX_HALF));
+                linePoints.push(new THREE.Vector3(-BOX_HALF, -BOX_HALF, pos), new THREE.Vector3(BOX_HALF, -BOX_HALF, pos));
+
+                // Arka duvar 1 (Z = -BOX_HALF)
+                linePoints.push(new THREE.Vector3(pos, -BOX_HALF, -BOX_HALF), new THREE.Vector3(pos, BOX_HALF, -BOX_HALF));
+                linePoints.push(new THREE.Vector3(-BOX_HALF, pos, -BOX_HALF), new THREE.Vector3(BOX_HALF, pos, -BOX_HALF));
+
+                // Arka duvar 2 (X = -BOX_HALF)
+                linePoints.push(new THREE.Vector3(-BOX_HALF, pos, -BOX_HALF), new THREE.Vector3(-BOX_HALF, pos, BOX_HALF));
+                linePoints.push(new THREE.Vector3(-BOX_HALF, -BOX_HALF, pos), new THREE.Vector3(-BOX_HALF, BOX_HALF, pos));
+            }
+
+            const gridGeo = new THREE.BufferGeometry().setFromPoints(linePoints);
+            gridGroup.add(new THREE.LineSegments(gridGeo, gridMat));
+        }
+        buildBoundingBoxAndGrids();
+
+        // Metin Sprite Oluşturucu (Eksen başlıkları ve tick değerleri için)
+        function makeTextSprite(message, options = {}) {
+            const fontSize = options.fontSize || 34;
+            const fontWeight = options.fontWeight || '600';
+            const color = options.color || '#334155';
+            const bg = options.bg || null;
+
+            const canvas = document.createElement('canvas');
+            const ctx = canvas.getContext('2d');
+            canvas.width = 512;
+            canvas.height = 128;
+
+            ctx.font = `${fontWeight} ${fontSize}px Inter, system-ui, sans-serif`;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+
+            if (bg) {
+                const metrics = ctx.measureText(message);
+                const padX = 24;
+                const w = metrics.width + padX * 2;
+                const h = fontSize + 22;
+                ctx.fillStyle = bg;
+                const rx = (canvas.width - w) / 2, ry = (canvas.height - h) / 2, rr = 14;
+                ctx.beginPath();
+                if (typeof ctx.roundRect === 'function') {
+                    ctx.roundRect(rx, ry, w, h, rr);
+                } else {
+                    // Eski tarayıcılar için yuvarlak köşeli dikdörtgen yedeği
+                    ctx.moveTo(rx + rr, ry);
+                    ctx.arcTo(rx + w, ry, rx + w, ry + h, rr);
+                    ctx.arcTo(rx + w, ry + h, rx, ry + h, rr);
+                    ctx.arcTo(rx, ry + h, rx, ry, rr);
+                    ctx.arcTo(rx, ry, rx + w, ry, rr);
+                    ctx.closePath();
+                }
+                ctx.fill();
+            }
+
+            ctx.fillStyle = color;
+            ctx.fillText(message, canvas.width / 2, canvas.height / 2);
+
+            const texture = new THREE.CanvasTexture(canvas);
+            texture.minFilter = THREE.LinearFilter;
+            const material = new THREE.SpriteMaterial({ map: texture, transparent: true, depthTest: false });
+            const sprite = new THREE.Sprite(material);
+            const scale = options.scale || 2.8;
+            sprite.scale.set(scale, scale * 0.25, 1);
+            return sprite;
+        }
+
+        const labelsGroup = new THREE.Group();
+        scene.add(labelsGroup);
+
+        function rebuildAxisLabels(isZScore) {
+            while (labelsGroup.children.length > 0) {
+                const obj = labelsGroup.children[0];
+                if (obj.material && obj.material.map) obj.material.map.dispose();
+                if (obj.material) obj.material.dispose();
+                labelsGroup.remove(obj);
+            }
+
+            const s1 = isZScore ? zStatsF1 : statsF1;
+            const s2 = isZScore ? zStatsF2 : statsF2;
+            const s3 = isZScore ? zStatsF3 : statsF3;
+
+            // Eksen Başlıkları
+            const lblX = makeTextSprite('feature_1 (X)', { fontSize: 38, color: '#0f172a', bg: 'rgba(255,255,255,0.85)', scale: 3.4 });
+            lblX.position.set(0, -BOX_HALF - 1.35, BOX_HALF + 1.1);
+            labelsGroup.add(lblX);
+
+            const lblY = makeTextSprite('feature_2 (Y)', { fontSize: 38, color: '#0f172a', bg: 'rgba(255,255,255,0.85)', scale: 3.4 });
+            lblY.position.set(BOX_HALF + 1.35, -BOX_HALF - 1.35, 0);
+            labelsGroup.add(lblY);
+
+            const lblZ = makeTextSprite('feature_3 (Z)', { fontSize: 38, color: '#0f172a', bg: 'rgba(255,255,255,0.85)', scale: 3.4 });
+            lblZ.position.set(-BOX_HALF - 1.45, 0, BOX_HALF + 0.9);
+            labelsGroup.add(lblZ);
+
+            // Tick Etiketleri (5 adım)
+            const ticks = 5;
+            for (let i = 0; i <= ticks; i++) {
+                const t = i / ticks;
+                const coord = -BOX_HALF + t * BOX_SIZE;
+
+                // X (feature_1) tick
+                const val1 = (s1.min + t * (s1.max - s1.min)).toFixed(isZScore ? 1 : 0);
+                const sp1 = makeTextSprite(val1, { fontSize: 28, color: '#475569', scale: 2.0 });
+                sp1.position.set(coord, -BOX_HALF - 0.55, BOX_HALF + 0.45);
+                labelsGroup.add(sp1);
+
+                // Y (feature_2) tick -> Three.js Z ekseni
+                const val2 = (s2.min + t * (s2.max - s2.min)).toFixed(1);
+                const sp2 = makeTextSprite(val2, { fontSize: 28, color: '#475569', scale: 2.0 });
+                sp2.position.set(BOX_HALF + 0.55, -BOX_HALF - 0.55, coord);
+                labelsGroup.add(sp2);
+
+                // Z (feature_3) tick -> Three.js Y ekseni
+                const val3 = (s3.min + t * (s3.max - s3.min)).toFixed(1);
+                const sp3 = makeTextSprite(val3, { fontSize: 28, color: '#475569', scale: 2.0 });
+                sp3.position.set(-BOX_HALF - 0.65, coord, BOX_HALF + 0.35);
+                labelsGroup.add(sp3);
+            }
+        }
+
+        // =========================================================================
+        // 4. NOKTA BULUTU (INSTANCED MESH: 315 Mavi Küre, 285 Kırmızı Konik/Üçgen)
+        // =========================================================================
+        const c0Count = c0_f1.length; // 315
+        const c1Count = c1_f1.length; // 285
+
+        // Sınıf 0: Mavi Küreler
+        const c0Geo = new THREE.SphereGeometry(0.145, 18, 18);
+        const c0Mat = new THREE.MeshStandardMaterial({
+            color: 0x2563eb,
+            roughness: 0.35,
+            metalness: 0.05
+        });
+        const c0Mesh = new THREE.InstancedMesh(c0Geo, c0Mat, c0Count);
+        // r128'de InstancedMesh.computeBoundingSphere() yok; örnekler geometrinin
+        // orijin merkezli küresiyle kırpılmasın diye frustum culling kapatılır.
+        c0Mesh.frustumCulled = false;
+        scene.add(c0Mesh);
+
+        // Sınıf 1: Kırmızı Üçgen Prizma / Koni (Matplotlib üçgen işaretçisine atıf)
+        const c1Geo = new THREE.ConeGeometry(0.175, 0.32, 4);
+        const c1Mat = new THREE.MeshStandardMaterial({
+            color: 0xe11d48,
+            roughness: 0.35,
+            metalness: 0.05
+        });
+        const c1Mesh = new THREE.InstancedMesh(c1Geo, c1Mat, c1Count);
+        c1Mesh.frustumCulled = false;
+        scene.add(c1Mesh);
+
+        // Seçili / Hover vurgulama halkası
+        const highlightGeo = new THREE.SphereGeometry(0.28, 20, 20);
+        const highlightMat = new THREE.MeshBasicMaterial({
+            color: 0xf59e0b,
+            wireframe: true,
+            transparent: true,
+            opacity: 0.9
+        });
+        const highlightMesh = new THREE.Mesh(highlightGeo, highlightMat);
+        highlightMesh.visible = false;
+        scene.add(highlightMesh);
+
+        let isZScoreMode = false;
+        let pointScaleMultiplier = 1.0;
+
+        // Değerleri [-BOX_HALF + pad, +BOX_HALF - pad] aralığına haritala
+        function mapToBox(val, min, max) {
+            const pad = 0.35;
+            const span = BOX_SIZE - pad * 2;
+            if (max === min) return 0;
+            return -BOX_HALF + pad + ((val - min) / (max - min)) * span;
+        }
+
+        function getPoint3DPosition(targetClass, idx) {
+            const f1 = targetClass === 0
+                ? (isZScoreMode ? z_allF1[idx] : c0_f1[idx])
+                : (isZScoreMode ? z_allF1[c0Count + idx] : c1_f1[idx]);
+            const f2 = targetClass === 0
+                ? (isZScoreMode ? z_allF2[idx] : c0_f2[idx])
+                : (isZScoreMode ? z_allF2[c0Count + idx] : c1_f2[idx]);
+            const f3 = targetClass === 0
+                ? (isZScoreMode ? z_allF3[idx] : c0_f3[idx])
+                : (isZScoreMode ? z_allF3[c0Count + idx] : c1_f3[idx]);
+
+            const s1 = isZScoreMode ? zStatsF1 : statsF1;
+            const s2 = isZScoreMode ? zStatsF2 : statsF2;
+            const s3 = isZScoreMode ? zStatsF3 : statsF3;
+
+            const x = mapToBox(f1, s1.min, s1.max);
+            const y = mapToBox(f3, s3.min, s3.max); // feature_3 -> dikey Y
+            const z = mapToBox(f2, s2.min, s2.max); // feature_2 -> derinlik Z
+            return new THREE.Vector3(x, y, z);
+        }
+
+        const dummy = new THREE.Object3D();
+
+        function updateAllInstances() {
+            for (let i = 0; i < c0Count; i++) {
+                const pos = getPoint3DPosition(0, i);
+                dummy.position.copy(pos);
+                dummy.rotation.set(0, 0, 0);
+                dummy.scale.setScalar(pointScaleMultiplier);
+                dummy.updateMatrix();
+                c0Mesh.setMatrixAt(i, dummy.matrix);
+            }
+            c0Mesh.instanceMatrix.needsUpdate = true;
+
+            for (let i = 0; i < c1Count; i++) {
+                const pos = getPoint3DPosition(1, i);
+                dummy.position.copy(pos);
+                dummy.rotation.set(0, Math.PI / 4, 0);
+                dummy.scale.setScalar(pointScaleMultiplier);
+                dummy.updateMatrix();
+                c1Mesh.setMatrixAt(i, dummy.matrix);
+            }
+            c1Mesh.instanceMatrix.needsUpdate = true;
+
+            rebuildAxisLabels(isZScoreMode);
+            updateSummaryCard();
+        }
+
+        function updateSummaryCard() {
+            const el = document.getElementById('axis-summary');
+            if (!isZScoreMode) {
+                el.innerHTML = `
+                    <div>X (feature_1): [${statsF1.min.toFixed(2)}, ${statsF1.max.toFixed(2)}]</div>
+                    <div>Y (feature_2): [${statsF2.min.toFixed(2)}, ${statsF2.max.toFixed(2)}]</div>
+                    <div>Z (feature_3): [${statsF3.min.toFixed(2)}, ${statsF3.max.toFixed(2)}]</div>
+                `;
+            } else {
+                el.innerHTML = `
+                    <div>X (z_f1): [${zStatsF1.min.toFixed(2)}, ${zStatsF1.max.toFixed(2)}]</div>
+                    <div>Y (z_f2): [${zStatsF2.min.toFixed(2)}, ${zStatsF2.max.toFixed(2)}]</div>
+                    <div>Z (z_f3): [${zStatsF3.min.toFixed(2)}, ${zStatsF3.max.toFixed(2)}]</div>
+                `;
+            }
+        }
+
+        // İlk yerleşim
+        updateAllInstances();
+
+        // =========================================================================
+        // 5. RAYCASTING (HOVER & DOKUNMA İLE NOKTA DEĞERLERİNİ İNCELEME)
+        // =========================================================================
+        const raycaster = new THREE.Raycaster();
+        const mouse = new THREE.Vector2();
+        const tooltip = document.getElementById('hover-tooltip');
+        const pinnedInfo = document.getElementById('pinned-info');
+
+        function inspectHit(clientX, clientY, isClick = false) {
+            const rect = renderer.domElement.getBoundingClientRect();
+            mouse.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+            mouse.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+
+            raycaster.setFromCamera(mouse, camera);
+
+            const targets = [];
+            if (c0Mesh.visible) targets.push(c0Mesh);
+            if (c1Mesh.visible) targets.push(c1Mesh);
+
+            const intersects = raycaster.intersectObjects(targets, false);
+
+            if (intersects.length > 0) {
+                const hit = intersects[0];
+                const instanceId = hit.instanceId;
+                const isClass0 = hit.object === c0Mesh;
+                const targetClass = isClass0 ? 0 : 1;
+                const globalIdx = isClass0 ? instanceId : (c0Count + instanceId);
+
+                const raw1 = c0_f1[instanceId] !== undefined && isClass0 ? c0_f1[instanceId] : c1_f1[instanceId];
+                const raw2 = isClass0 ? c0_f2[instanceId] : c1_f2[instanceId];
+                const raw3 = isClass0 ? c0_f3[instanceId] : c1_f3[instanceId];
+
+                const z1 = z_allF1[globalIdx];
+                const z2 = z_allF2[globalIdx];
+                const z3 = z_allF3[globalIdx];
+
+                const pos = getPoint3DPosition(targetClass, instanceId);
+                highlightMesh.position.copy(pos);
+                highlightMesh.scale.setScalar(pointScaleMultiplier);
+                highlightMesh.visible = true;
+
+                renderer.domElement.style.cursor = 'pointer';
+
+                // Tooltip güncelle
+                const ttClass = document.getElementById('tt-class');
+                ttClass.innerHTML = isClass0
+                    ? `<span class="w-2.5 h-2.5 rounded-full bg-blue-400 inline-block"></span> Target = 0`
+                    : `<span class="w-2.5 h-2.5 rotate-45 bg-rose-400 inline-block"></span> Target = 1`;
+                document.getElementById('tt-index').textContent = `Satır #${globalIdx + 1}`;
+
+                document.getElementById('tt-f1').textContent = isZScoreMode
+                    ? `${z1.toFixed(4)} (ham: ${raw1.toFixed(2)})`
+                    : `${raw1.toFixed(4)} (z: ${z1.toFixed(2)})`;
+                document.getElementById('tt-f2').textContent = isZScoreMode
+                    ? `${z2.toFixed(4)} (ham: ${raw2.toFixed(2)})`
+                    : `${raw2.toFixed(4)} (z: ${z2.toFixed(2)})`;
+                document.getElementById('tt-f3').textContent = isZScoreMode
+                    ? `${z3.toFixed(4)} (ham: ${raw3.toFixed(2)})`
+                    : `${raw3.toFixed(4)} (z: ${z3.toFixed(2)})`;
+
+                tooltip.classList.remove('hidden');
+                const offsetX = clientX + 18 + 230 > window.innerWidth ? -245 : 18;
+                const offsetY = clientY + 18 + 130 > window.innerHeight ? -135 : 18;
+                tooltip.style.left = `${clientX + offsetX}px`;
+                tooltip.style.top = `${clientY + offsetY}px`;
+
+                if (isClick) {
+                    pinnedInfo.classList.remove('hidden');
+                    document.getElementById('pin-title').textContent = `Satır #${globalIdx + 1} • Target = ${targetClass}`;
+                    document.getElementById('pin-coords').textContent =
+                        `f1=${raw1.toFixed(4)} (z=${z1.toFixed(2)}) | f2=${raw2.toFixed(4)} (z=${z2.toFixed(2)}) | f3=${raw3.toFixed(4)} (z=${z3.toFixed(2)})`;
+                }
+            } else {
+                renderer.domElement.style.cursor = 'grab';
+                tooltip.classList.add('hidden');
+                if (!isClick) {
+                    highlightMesh.visible = false;
+                }
+            }
+        }
+
+        renderer.domElement.addEventListener('pointermove', (e) => {
+            if (e.buttons === 0) {
+                inspectHit(e.clientX, e.clientY, false);
+            } else {
+                tooltip.classList.add('hidden');
+                renderer.domElement.style.cursor = 'grabbing';
+            }
+        });
+
+        let downPos = { x: 0, y: 0 };
+        renderer.domElement.addEventListener('pointerdown', (e) => {
+            downPos = { x: e.clientX, y: e.clientY };
+        });
+        renderer.domElement.addEventListener('pointerup', (e) => {
+            const dist = Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y);
+            if (dist < 5) {
+                inspectHit(e.clientX, e.clientY, true);
+            }
+        });
+
+        document.getElementById('btn-close-pin').addEventListener('click', () => {
+            pinnedInfo.classList.add('hidden');
+            highlightMesh.visible = false;
+        });
+
+        // =========================================================================
+        // 6. KULLANICI ARAYÜZÜ ETKİLEŞİMLERİ
+        // =========================================================================
+        document.getElementById('toggle-c0').addEventListener('change', (e) => {
+            c0Mesh.visible = e.target.checked;
+        });
+
+        document.getElementById('toggle-c1').addEventListener('change', (e) => {
+            c1Mesh.visible = e.target.checked;
+        });
+
+        const btnRaw = document.getElementById('btn-scale-raw');
+        const btnZ = document.getElementById('btn-scale-z');
+        const scaleBadge = document.getElementById('scale-badge');
+
+        btnRaw.addEventListener('click', () => {
+            if (!isZScoreMode) return;
+            isZScoreMode = false;
+            btnRaw.className = 'py-2 px-3 rounded-lg text-xs font-semibold bg-white text-slate-900 shadow-sm transition';
+            btnZ.className = 'py-2 px-3 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 transition';
+            scaleBadge.textContent = 'Küp normalize';
+            highlightMesh.visible = false;
+            updateAllInstances();
+        });
+
+        btnZ.addEventListener('click', () => {
+            if (isZScoreMode) return;
+            isZScoreMode = true;
+            btnZ.className = 'py-2 px-3 rounded-lg text-xs font-semibold bg-white text-slate-900 shadow-sm transition';
+            btnRaw.className = 'py-2 px-3 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 transition';
+            scaleBadge.textContent = 'Standartlaştırılmış';
+            highlightMesh.visible = false;
+            updateAllInstances();
+        });
+
+        // Kamera önayarları (yumuşak geçişli animasyon)
+        let targetCameraPos = null;
+        const presetButtons = document.querySelectorAll('.preset-btn');
+
+        function setPresetActive(activeKey) {
+            presetButtons.forEach(btn => {
+                if (btn.dataset.preset === activeKey) {
+                    btn.className = 'preset-btn py-2 px-2.5 rounded-lg text-xs font-medium border border-indigo-200 bg-indigo-50 text-indigo-700 transition';
+                } else {
+                    btn.className = 'preset-btn py-2 px-2.5 rounded-lg text-xs font-medium border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 transition';
+                }
+            });
+        }
+
+        presetButtons.forEach(btn => {
+            btn.addEventListener('click', () => {
+                const preset = btn.dataset.preset;
+                setPresetActive(preset);
+                controls.target.set(0, 0, 0);
+
+                if (preset === 'iso') {
+                    targetCameraPos = defaultCamPos.clone();
+                } else if (preset === 'xy') {
+                    // Üstten bakış: X (f1) ve Z_three (f2)
+                    targetCameraPos = new THREE.Vector3(0, 22, 0.01);
+                } else if (preset === 'xz') {
+                    // Önden bakış: X (f1) ve Y_three (f3)
+                    targetCameraPos = new THREE.Vector3(0, 0, 22);
+                } else if (preset === 'yz') {
+                    // Yandan bakış: Z_three (f2) ve Y_three (f3)
+                    targetCameraPos = new THREE.Vector3(22, 0, 0);
+                }
+            });
+        });
+
+        document.getElementById('btn-reset-view').addEventListener('click', () => {
+            setPresetActive('iso');
+            controls.target.set(0, 0, 0);
+            targetCameraPos = defaultCamPos.clone();
+        });
+
+        // Kullanıcı manuel döndürürse önayar animasyonunu durdur
+        controls.addEventListener('start', () => {
+            targetCameraPos = null;
+        });
+
+        // Nokta boyutu ayarı
+        const sizeSlider = document.getElementById('slider-point-size');
+        const sizeVal = document.getElementById('point-size-val');
+        sizeSlider.addEventListener('input', (e) => {
+            pointScaleMultiplier = parseFloat(e.target.value);
+            sizeVal.textContent = `${pointScaleMultiplier.toFixed(1)}x`;
+            updateAllInstances();
+        });
+
+        // Otomatik döndürme
+        document.getElementById('toggle-autorotate').addEventListener('change', (e) => {
+            controls.autoRotate = e.target.checked;
+            controls.autoRotateSpeed = 1.6;
+        });
+
+        // Pencere boyutu değişimi
+        window.addEventListener('resize', () => {
+            if (!container.clientWidth || !container.clientHeight) return;
+            camera.aspect = container.clientWidth / container.clientHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(container.clientWidth, container.clientHeight);
+        });
+
+        // =========================================================================
+        // 7. ANİMASYON DÖNGÜSÜ
+        // =========================================================================
+        function animate() {
+            requestAnimationFrame(animate);
+
+            if (targetCameraPos) {
+                camera.position.lerp(targetCameraPos, 0.12);
+                if (camera.position.distanceTo(targetCameraPos) < 0.05) {
+                    camera.position.copy(targetCameraPos);
+                    targetCameraPos = null;
+                }
+            }
+
+            controls.update();
+            renderer.render(scene, camera);
+        }
+
+        window.onload = function () {
+            animate();
+        };
+    </script>
+</body>
+</html>
